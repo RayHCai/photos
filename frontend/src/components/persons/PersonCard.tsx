@@ -22,7 +22,7 @@ export function PersonCard({ person, onClick, isSelected, isSelecting, onSelect 
         <button
             onClick={handleClick}
             onContextMenu={handleContextMenu}
-            className="group flex flex-col items-center gap-2 p-4 rounded hover:bg-stone-100 transition-colors relative select-none"
+            className="group w-[136px] flex flex-col items-center gap-2 p-4 rounded hover:bg-stone-100 transition-colors relative select-none"
         >
             <div className="w-20 h-20 rounded-full bg-stone-200 flex items-center justify-center overflow-hidden">
                 {person.avatarKey ? (
@@ -35,8 +35,8 @@ export function PersonCard({ person, onClick, isSelected, isSelecting, onSelect 
                     <User className="w-8 h-8 text-stone-400" />
                 )}
             </div>
-            <div className="text-center">
-                <p className="text-sm font-serif text-stone-900 truncate max-w-[120px]">
+            <div className="text-center w-full min-w-0">
+                <p className="text-sm font-serif text-stone-900 truncate">
                     {person.name || 'Unknown'}
                 </p>
                 <p className="text-xs text-stone-500">
