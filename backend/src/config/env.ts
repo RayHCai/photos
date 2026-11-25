@@ -92,6 +92,8 @@ const envSchema = z.object({
      * address that owns the Resend account; use a verified domain to send anywhere.
      */
     NOTIFY_EMAIL_FROM: z.string().default('Photos <onboarding@resend.dev>'),
+    /** PIN that unlocks the Hidden folder. Unset leaves the folder open to any session. */
+    HIDDEN_PIN: optionalSetting(z.string().min(4, 'HIDDEN_PIN must be at least 4 characters')),
 });
 
 export type Env = z.infer<typeof envSchema>;

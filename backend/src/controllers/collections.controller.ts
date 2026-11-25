@@ -6,6 +6,7 @@ import * as collectionUndo from '../services/collectionUndo.service.js';
 import * as contributionsService from '../services/contributions.service.js';
 import { asyncHandler } from '../utils/async.js';
 import { logger } from '../utils/logger.js';
+import { hiddenPinOk } from '../middleware/hiddenPin.js';
 
 export const list = asyncHandler(async (_req: Request, res: Response) => {
     const collections = await collectionsService.listCollections();
@@ -70,6 +71,11 @@ export const getById = asyncHandler(async (req: Request, res: Response) => {
         req.params.id as string,
         paginationFrom(req)
     );
+    // The hidden collection is reachable by id too; hold it to the same PIN.
+    if ((collection as { systemType?: string | null }).systemType === 'HIDDEN' && !hiddenPinOk(req)) {
+        res.status(403).json({ error: 'PIN required' });
+        return;
+    }
     res.json(collection);
 });
 

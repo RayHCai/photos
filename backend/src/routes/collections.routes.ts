@@ -3,6 +3,8 @@ import { z } from 'zod';
 import * as collectionsController from '../controllers/collections.controller.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
+import { authRateLimiter } from '../middleware/rateLimiter.js';
+import { requireHiddenPin } from '../middleware/hiddenPin.js';
 import { ARCHIVE_TOKEN_PATTERN } from '../services/archiveProgress.service.js';
 
 const router = Router();
@@ -46,7 +48,8 @@ const itemPagination = validate({
 router.get('/names', collectionsController.names);
 router.get('/hidden/ids', collectionsController.getHiddenIds);
 router.get('/favorites/ids', collectionsController.getFavoriteIds);
-router.get('/hidden', itemPagination, collectionsController.getHidden);
+router.post('/hidden/unlock', authRateLimiter, requireHiddenPin, (_req, res) => { res.status(204).end(); });
+router.get('/hidden', requireHiddenPin, itemPagination, collectionsController.getHidden);
 router.get('/favorites', itemPagination, collectionsController.getFavorites);
 
 router.get('/:id', itemPagination, collectionsController.getById);

@@ -88,8 +88,9 @@ export function useCollection(id: string | undefined) {
     });
 }
 
-export function useHiddenCollection() {
+export function useHiddenCollection(enabled = true) {
     return useCollectionGallery({
+        enabled,
         metaKey: queryKeys.collections.hidden(),
         fetchMeta: () => collectionsApi.getHiddenCollection({ limit: 1 }),
         itemsKey: ['collections', 'hidden', 'window'],

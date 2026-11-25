@@ -21,8 +21,21 @@ function withPage(path: string, params: PageParams): string {
     return qs ? `${path}?${qs}` : path;
 }
 
+// Held in memory only for the current visit to the Hidden page; never persisted.
+let hiddenPin = '';
+
+export function clearHiddenPin() {
+    hiddenPin = '';
+}
+
+/** Checks the PIN with the server and, if right, keeps it in memory for this visit. */
+export async function unlockHidden(pin: string): Promise<void> {
+    await apiFetch('/collections/hidden/unlock', { method: 'POST', headers: { 'X-Hidden-Pin': pin } });
+    hiddenPin = pin;
+}
+
 export function getHiddenCollection(params: PageParams = {}): Promise<CollectionWithItems> {
-    return apiFetch(withPage('/collections/hidden', params));
+    return apiFetch(withPage('/collections/hidden', params), { headers: { 'X-Hidden-Pin': hiddenPin } });
 }
 
 export function getFavoritesCollection(params: PageParams = {}): Promise<CollectionWithItems> {

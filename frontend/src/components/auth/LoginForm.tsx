@@ -3,20 +3,19 @@
 import { useState } from 'react';
 import { useAuth } from '@/lib/hooks/useAuth';
 import { ApiError } from '@/lib/api/client';
+import { useAutoSubmit } from '@/lib/hooks/useAutoSubmit';
 
 export function LoginForm() {
     const { login } = useAuth();
     const [password, setPassword] = useState('');
     const [error, setError] = useState('');
-    const [loading, setLoading] = useState(false);
 
-    const handleSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
+    const attempt = async (value: string) => {
+        markTried(value);
         setError('');
-        setLoading(true);
 
         try {
-            await login(password);
+            await login(value);
         }
         catch (err) {
             if (err instanceof ApiError) {
@@ -26,9 +25,12 @@ export function LoginForm() {
                 setError('Something went wrong');
             }
         }
-        finally {
-            setLoading(false);
-        }
+    };
+    const markTried = useAutoSubmit(password, attempt);
+
+    const handleSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (password) attempt(password);
     };
 
     return (
@@ -38,11 +40,12 @@ export function LoginForm() {
                     <input
                         type="password"
                         value={password}
-                        onChange={(e) => setPassword(e.target.value)}
+                        onChange={(e) => {
+                            setPassword(e.target.value); setError(''); 
+                        }}
                         placeholder="Password"
                         className="w-full px-3 py-2 text-sm bg-stone-50 border border-stone-200 rounded text-stone-900 placeholder-stone-400 focus:outline-none focus:ring-1 focus:ring-stone-400 focus:border-transparent transition-shadow"
                         autoFocus
-                        disabled={loading}
                     />
 
                     {error && (
