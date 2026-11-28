@@ -29,6 +29,8 @@ export const queryKeys = {
         detail: (id: string) => ['collections', 'detail', id] as const,
         favorites: () => ['collections', 'favorites'] as const,
         favoriteIds: () => ['collections', 'favorites', 'ids'] as const,
+        /** Just the Favorites collection's id, for the /favorites route. */
+        favoritesRef: () => ['collections', 'favorites', 'ref'] as const,
         hidden: () => ['collections', 'hidden'] as const,
         hiddenIds: () => ['collections', 'hidden', 'ids'] as const,
         // Sorted ids, so the same logical selection always hashes to one key. An

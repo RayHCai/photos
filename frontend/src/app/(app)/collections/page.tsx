@@ -19,7 +19,12 @@ import { toast } from 'sonner';
 
 export default function CollectionsPage() {
     const router = useRouter();
-    const { data: collections, isLoading } = useCollections();
+    const { data: allCollections, isLoading } = useCollections();
+    // Favorites has its own sidebar entry (/favorites), so it is not listed here.
+    const collections = useMemo(
+        () => allCollections?.filter((c) => c.systemType !== 'FAVORITES'),
+        [allCollections]
+    );
     const [search, setSearch] = useState('');
     const [createOpen, setCreateOpen] = useState(false);
     const selection = useMediaSelection();
