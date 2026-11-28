@@ -123,6 +123,8 @@ export function Filmstrip({
     /** Set when a mouse drag ends, so the click that follows does not select. */
     const suppressClickRef = useRef(false);
     const hasCenteredRef = useRef(false);
+    /** The cell under the centre line as of the last scroll frame, for the detent tick. */
+    const tickIndexRef = useRef(-1);
 
     // Event handlers are attached once; they read the latest props from here.
     const latest = useRef({ items, windowStart, total, onSelect, onScrubbingChange });
@@ -232,7 +234,9 @@ export function Filmstrip({
         // Re-arm so the first centred item of this gesture is compared afresh
         // against what the photo actually shows.
         reportedIdRef.current = null;
-    }, [endProgrammatic]);
+        // No tick for the cell the gesture starts on.
+        tickIndexRef.current = centredIndex();
+    }, [centredIndex, endProgrammatic]);
 
     // Measure before paint so the first frame is already centred.
     useLayoutEffect(() => {
@@ -261,6 +265,11 @@ export function Filmstrip({
             rafRef.current = requestAnimationFrame(() => {
                 rafRef.current = undefined;
                 updateRange();
+                // Tracked on every frame, programmatic ones included, so a gesture's
+                // first frame compares against where the strip really is.
+                const centred = centredIndex();
+                const crossed = centred !== tickIndexRef.current;
+                tickIndexRef.current = centred;
                 if (programmaticRef.current) {
                     window.clearTimeout(programmaticTimerRef.current);
                     programmaticTimerRef.current = window.setTimeout(endProgrammatic, SETTLE_MS);
@@ -268,7 +277,10 @@ export function Filmstrip({
                 }
                 interactingRef.current = true;
                 setScrubbing(true);
-                report(centredIndex());
+                // A detent tick each time the user drags or flings onto a new cell.
+                // A no-op where the Vibration API is missing (iOS Safari, desktop).
+                if (crossed) navigator.vibrate?.(8);
+                report(centred);
                 if (!touchingRef.current && !dragRef.current) scheduleSettle();
             });
         };
