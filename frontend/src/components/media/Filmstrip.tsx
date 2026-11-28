@@ -175,6 +175,9 @@ export function Filmstrip({
     const endProgrammatic = useCallback(() => {
         window.clearTimeout(programmaticTimerRef.current);
         programmaticRef.current = false;
+        // Hand snapping back to CSS (see scrollToIndex). The strip is on a cell
+        // boundary by now, so this does not move it.
+        if (scrollerRef.current) scrollerRef.current.style.scrollSnapType = '';
     }, []);
 
     /** Scroll that the strip's own scroll handler will not mistake for the user. */
@@ -185,6 +188,12 @@ export function Filmstrip({
             const target = index * CELL;
             if (Math.abs(el.scrollLeft - target) < 0.5) return;
             programmaticRef.current = true;
+            // Mandatory snapping applies to scrollTo as well, and only the cells
+            // around the old position are in the DOM yet. A jump further than that
+            // got snapped to the last rendered thumbnail, so opening a photo deep in
+            // the library showed one ~17 cells in instead. Snapping is off until
+            // this scroll ends.
+            el.style.scrollSnapType = 'none';
             // Backstop in case no scroll event ever arrives; each one that does
             // pushes this out, so it clears once the scroll goes quiet.
             window.clearTimeout(programmaticTimerRef.current);
@@ -260,7 +269,20 @@ export function Filmstrip({
         const el = scrollerRef.current;
         if (!el) return;
 
+        /** A scroll event since the last frame that the strip did not start. */
+        let userScrolled = false;
+
         const onScroll = () => {
+            // Classified when the event fires, not in the frame callback: an instant
+            // jump's scrollend arrives before that frame and clears the programmatic
+            // flag, which made the strip's own jump look like the user's.
+            if (programmaticRef.current) {
+                window.clearTimeout(programmaticTimerRef.current);
+                programmaticTimerRef.current = window.setTimeout(endProgrammatic, SETTLE_MS);
+            }
+            else {
+                userScrolled = true;
+            }
             if (rafRef.current !== undefined) return;
             rafRef.current = requestAnimationFrame(() => {
                 rafRef.current = undefined;
@@ -270,11 +292,8 @@ export function Filmstrip({
                 const centred = centredIndex();
                 const crossed = centred !== tickIndexRef.current;
                 tickIndexRef.current = centred;
-                if (programmaticRef.current) {
-                    window.clearTimeout(programmaticTimerRef.current);
-                    programmaticTimerRef.current = window.setTimeout(endProgrammatic, SETTLE_MS);
-                    return;
-                }
+                if (!userScrolled) return;
+                userScrolled = false;
                 interactingRef.current = true;
                 setScrubbing(true);
                 // A detent tick each time the user drags or flings onto a new cell.
