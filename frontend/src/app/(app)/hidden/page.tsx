@@ -5,13 +5,15 @@ import { useQueryClient } from '@tanstack/react-query';
 import { unlockHidden, clearHiddenPin } from '@/lib/api/collections';
 import { ApiError } from '@/lib/api/client';
 import { useAutoSubmit } from '@/lib/hooks/useAutoSubmit';
-import { Eye } from 'lucide-react';
 import { useHidden } from '@/lib/hooks/useHidden';
 import { useHiddenCollection } from '@/lib/hooks/useCollections';
 import { useMediaSelection } from '@/lib/hooks/useMediaSelection';
 import { useEscapeKey } from '@/lib/hooks/useEscapeKey';
 import { PhotoGallery } from '@/components/gallery/PhotoGallery';
-import { IconButton } from '@/components/ui/IconButton';
+import { SelectionToolbar } from '@/components/gallery/SelectionToolbar';
+import { useAppMutation } from '@/lib/hooks/useAppMutation';
+import { batchDeleteMedia } from '@/lib/api/media';
+import { pluralize } from '@/lib/utils/pluralize';
 
 export default function HiddenPage() {
     // null = still checking the stored PIN (or that none is configured).
@@ -105,26 +107,23 @@ function HiddenGallery() {
         unhideItems(ids);
     }, [unhideItems]);
 
+    // Same mutation as the main gallery: 'media-set' invalidates every collection,
+    // the Hidden one included.
+    const deleteMutation = useAppMutation({
+        mutationFn: (ids: string[]) => batchDeleteMedia(ids),
+        effects: ['media-set'],
+        successMessage: (_data, ids) => `Deleted ${pluralize(ids.length, 'item')}`,
+        errorMessage: 'Failed to delete',
+    });
+
     return (
         <div className="h-[100dvh] flex flex-col">
             <div className="relative flex items-center justify-center gap-2 px-[30px] pt-5 sm:pt-3 pb-9">
-                {selection.isSelecting && (
-                    <div className="absolute right-[30px] top-1/2 -translate-y-1/2 z-10 flex items-center gap-0.5 h-9 bg-stone-100 rounded-lg px-2">
-                        <span className="text-xs font-medium text-stone-500 tabular-nums mr-0.5">
-                            {selection.count} selected
-                        </span>
-                        <IconButton
-                            icon={Eye}
-                            size="sm"
-                            variant="ghost"
-                            onClick={async () => {
-                                await handleUnhide(Array.from(selection.selectedIds));
-                                selection.clearSelection();
-                            }}
-                            title="Unhide selected"
-                        />
-                    </div>
-                )}
+                <SelectionToolbar
+                    selection={selection}
+                    onDelete={deleteMutation.mutate}
+                    onUnhide={handleUnhide}
+                />
             </div>
 
             <PhotoGallery

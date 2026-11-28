@@ -2,7 +2,7 @@
 
 import { pluralize } from '@/lib/utils/pluralize';
 import { useState, useCallback } from 'react';
-import { X, Trash2, FolderPlus, FolderMinus, Download, RotateCcw, EyeOff, Share2 } from 'lucide-react';
+import { X, Trash2, FolderPlus, FolderMinus, Download, RotateCcw, Eye, EyeOff, Share2 } from 'lucide-react';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { IconButton } from '@/components/ui/IconButton';
 import { AddToCollectionModal } from '@/components/collections/AddToCollectionModal';
@@ -41,6 +41,8 @@ interface SelectionToolbarProps {
     showHide?: boolean;
     /** Called to hide selected items */
     onHide?: (ids: string[]) => void | Promise<void>;
+    /** Called to unhide selected items (eye icon), for the Hidden folder */
+    onUnhide?: (ids: string[]) => void | Promise<void>;
     /** Called to remove selected items from a collection. */
     onRemoveFromCollection?: (ids: string[]) => void | Promise<void>;
     /** Loading state for remove-from-collection action */
@@ -61,6 +63,7 @@ export function SelectionToolbar({
     deleteLoading,
     showHide,
     onHide,
+    onUnhide,
     onRemoveFromCollection,
     removeFromCollectionLoading,
 }: SelectionToolbarProps) {
@@ -190,6 +193,18 @@ export function SelectionToolbar({
                             selection.clearSelection();
                         }}
                         title="Hide selected"
+                    />
+                )}
+                {onUnhide && (
+                    <IconButton
+                        icon={Eye}
+                        size="sm"
+                        variant="ghost"
+                        onClick={async () => {
+                            await onUnhide(Array.from(selection.selectedIds));
+                            selection.clearSelection();
+                        }}
+                        title="Unhide selected"
                     />
                 )}
                 {showDownload && (
