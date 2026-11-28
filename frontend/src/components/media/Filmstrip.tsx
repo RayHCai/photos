@@ -279,7 +279,7 @@ export function Filmstrip({
                 setScrubbing(true);
                 // A detent tick each time the user drags or flings onto a new cell.
                 // A no-op where the Vibration API is missing (iOS Safari, desktop).
-                if (crossed) navigator.vibrate?.(8);
+                if (crossed) navigator.vibrate?.(12);
                 report(centred);
                 if (!touchingRef.current && !dragRef.current) scheduleSettle();
             });
