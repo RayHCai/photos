@@ -49,6 +49,8 @@ const LOAD_AHEAD = 60;
 const SETTLE_MS = 140;
 /** Mouse travel before a press becomes a drag rather than a click. */
 const DRAG_SLOP_PX = 5;
+/** Wheel travel that counts as one step; a Windows mouse notch is ~100px. */
+const WHEEL_STEP_PX = 40;
 
 /** Content height, without the safe-area padding. MediaLightbox sizes the photo around it. */
 export const FILMSTRIP_HEIGHT = THUMB + 16;
@@ -125,6 +127,8 @@ export function Filmstrip({
     const hasCenteredRef = useRef(false);
     /** The cell under the centre line as of the last scroll frame, for the detent tick. */
     const tickIndexRef = useRef(-1);
+    /** Wheel travel not yet worth a step, and the cell the last step was heading to. */
+    const wheelRef = useRef<{ accumulated: number; target: number | null }>({ accumulated: 0, target: null });
 
     // Event handlers are attached once; they read the latest props from here.
     const latest = useRef({ items, windowStart, total, onSelect, onScrubbingChange });
@@ -209,6 +213,7 @@ export function Filmstrip({
         if (!interactingRef.current || touchingRef.current || dragRef.current) return;
         const el = scrollerRef.current;
         interactingRef.current = false;
+        wheelRef.current = { accumulated: 0, target: null };
         setScrubbing(false);
         if (!el) return;
 
@@ -306,6 +311,7 @@ export function Filmstrip({
 
         const onTouchStart = () => {
             touchingRef.current = true;
+            wheelRef.current = { accumulated: 0, target: null };
             beginInteraction();
         };
         const onTouchEnd = () => {
@@ -315,12 +321,33 @@ export function Filmstrip({
             scheduleSettle();
         };
 
-        // A vertical mouse wheel scrubs too; trackpads already scroll horizontally.
+        /**
+         * The wheel steps exactly one thumbnail at a time, on either axis.
+         *
+         * Adding the raw delta to scrollLeft skipped items: one mouse notch is ~100px
+         * on Windows, about two cells. Each event now moves at most one cell, and
+         * small deltas (trackpads, high-resolution wheels) add up until they are
+         * worth one. Steps count from where the last one was heading, not from
+         * scrollLeft, so quick notches during a glide are not lost.
+         */
         const onWheel = (e: WheelEvent) => {
+            const delta = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+            if (delta === 0) return;
+            e.preventDefault();
             beginInteraction();
-            if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-                e.preventDefault();
-                el.scrollLeft += e.deltaY;
+            const wheel = wheelRef.current;
+            // Lines or pages (Firefox, some mice) are always a full notch.
+            const amount = e.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? delta : Math.sign(delta) * WHEEL_STEP_PX;
+            if (Math.sign(amount) !== Math.sign(wheel.accumulated)) wheel.accumulated = 0;
+            wheel.accumulated += amount;
+            if (Math.abs(wheel.accumulated) >= WHEEL_STEP_PX) {
+                const direction = Math.sign(wheel.accumulated);
+                wheel.accumulated = 0;
+                const { total } = latest.current;
+                const from = wheel.target ?? centredIndex();
+                const target = Math.min(Math.max(from + direction, 0), total - 1);
+                wheel.target = target;
+                el.scrollTo({ left: target * CELL, behavior: 'smooth' });
             }
             scheduleSettle();
         };
@@ -359,6 +386,7 @@ export function Filmstrip({
         const el = scrollerRef.current;
         if (!el) return;
         beginInteraction();
+        wheelRef.current = { accumulated: 0, target: null };
         dragRef.current = { pointerId: e.pointerId, startX: e.clientX, startScroll: el.scrollLeft, moved: false };
     };
     const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
