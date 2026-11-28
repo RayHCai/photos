@@ -82,9 +82,3 @@ export interface UndoResult {
     undone: string[];
     skipped: string[];
 }
-
-export interface PurgeLinkResult {
-    rejected: number;
-    removed: number;
-    revoked: boolean;
-}

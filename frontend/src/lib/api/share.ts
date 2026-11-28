@@ -1,8 +1,8 @@
-import { apiFetch, apiUrl, buildQueryString, LONG_TIMEOUT_MS } from './client';
+import { apiFetch, apiUrl, buildQueryString } from './client';
 import type { CursorPaginatedResponse } from '../types/api';
 import type { MediaShellItem, TimelineMonth } from '../types/media';
 import type { ShareLink, ShareLinkBase, SharedCollection } from '../types/share';
-import type { PublicCollectionEvent, PurgeLinkResult } from '../types/contributions';
+import type { PublicCollectionEvent } from '../types/contributions';
 
 export function createShareLink(
     collectionId: string,
@@ -20,18 +20,6 @@ export function listShareLinks(collectionId: string): Promise<ShareLink[]> {
 
 export function revokeShareLink(linkId: string): Promise<void> {
     return apiFetch(`/share/${linkId}`, { method: 'DELETE' });
-}
-
-/**
- * Remove everything that came through a link: uploads still waiting are denied
- * and approved ones are deleted from the library.
- */
-export function purgeShareLink(linkId: string, revoke: boolean): Promise<PurgeLinkResult> {
-    return apiFetch(`/share/${linkId}/purge`, {
-        method: 'POST',
-        body: JSON.stringify({ revoke }),
-        timeoutMs: LONG_TIMEOUT_MS,
-    });
 }
 
 export function getSharedCollection(slug: string): Promise<SharedCollection> {

@@ -5,12 +5,10 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { listShareLinks, createShareLink, revokeShareLink } from '@/lib/api/share';
 import { Button } from '@/components/ui/Button';
 import { TextInput } from '@/components/ui/TextInput';
-import { IconButton } from '@/components/ui/IconButton';
 import { ShareLinkDisplay } from '@/components/ui/ShareLinkDisplay';
-import { RemoveByLinkDialog } from './RemoveByLinkDialog';
 import { formatFileSize } from '@/lib/utils/format';
 import { pluralize } from '@/lib/utils/pluralize';
-import { Eraser, Link2 } from 'lucide-react';
+import { Link2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { ShareLink } from '@/lib/types/share';
 
@@ -29,7 +27,6 @@ function describeLink(link: ShareLink): string {
 
 export function ShareLinkManager({ collectionId }: ShareLinkManagerProps) {
     const [slug, setSlug] = useState('');
-    const [purging, setPurging] = useState<ShareLink | null>(null);
     const queryClient = useQueryClient();
 
     const { data: links = [] } = useQuery({
@@ -97,30 +94,11 @@ export function ShareLinkManager({ collectionId }: ShareLinkManagerProps) {
                             slug={link.slug}
                             label={link.label}
                             subtitle={describeLink(link)}
-                            actions={
-                                (link.usedBytes > 0 || link.pendingCount > 0) && (
-                                    <IconButton
-                                        icon={Eraser}
-                                        size="sm"
-                                        variant="ghost"
-                                        danger
-                                        onClick={() => setPurging(link)}
-                                        title="Remove everything uploaded through this link"
-                                    />
-                                )
-                            }
                             onRevoke={() => revokeMutation.mutate(link.id)}
                         />
                     ))}
                 </div>
             )}
-
-            <RemoveByLinkDialog
-                linkId={purging?.id ?? null}
-                linkName={purging?.label || (purging ? `/s/${purging.slug}` : '')}
-                linkActive
-                onClose={() => setPurging(null)}
-            />
         </div>
     );
 }
