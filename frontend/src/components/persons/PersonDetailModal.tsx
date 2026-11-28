@@ -50,6 +50,18 @@ export function PersonDetailModal({ person, onClose }: PersonDetailModalProps) {
 
     const { onPrev, onNext, prevMediaId, nextMediaId } = useLightboxNavigation(allItems, lightboxId, setLightboxId);
 
+    // A plain growing list (no window), so the filmstrip only ever pages forward.
+    const filmstrip = useMemo(
+        () => ({
+            items: allItems,
+            onSelect: setLightboxId,
+            onLoadMore: fetchNextPage,
+            hasMore: !!hasNextPage,
+            isLoadingMore: isFetchingNextPage,
+        }),
+        [allItems, fetchNextPage, hasNextPage, isFetchingNextPage]
+    );
+
     const handleDelete = () => {
         deletePerson.mutate(person.id, {
             onSuccess: () => {
@@ -183,6 +195,7 @@ export function PersonDetailModal({ person, onClose }: PersonDetailModalProps) {
                     onNext={onNext}
                     prevMediaId={prevMediaId}
                     nextMediaId={nextMediaId}
+                    filmstrip={filmstrip}
                 />
             )}
         </>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useMemo, type ReactNode } from 'react';
+import { memo, useState, useCallback, useMemo, type ReactNode } from 'react';
 import { GalleryGrid } from './GalleryGrid';
 import { MediaLightbox, type MediaLightboxProps } from '@/components/media/MediaLightbox';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -10,10 +10,18 @@ import type { MediaShellItem } from '@/lib/types/media';
 import type { useMediaSelection } from '@/lib/hooks/useMediaSelection';
 
 /** Navigation props built by PhotoGallery; the rest come from lightboxConfig. */
-type LightboxProps = Pick<MediaLightboxProps, 'mediaId' | 'onClose' | 'onPrev' | 'onNext' | 'prevMediaId' | 'nextMediaId' | 'mediaType'>;
+type LightboxProps = Pick<MediaLightboxProps, 'mediaId' | 'onClose' | 'onPrev' | 'onNext' | 'prevMediaId' | 'nextMediaId' | 'mediaType' | 'filmstrip'>;
 
 /** Extra config forwarded to MediaLightbox (URL overrides, feature flags). */
 export type LightboxConfig = Pick<MediaLightboxProps, 'showDelete' | 'showInfoPanel' | 'urlFns'>;
+
+/**
+ * Memoised because the open lightbox's filmstrip changes the current item up to
+ * once a frame while scrubbing, and that state lives here. Every prop below is
+ * already stable, so without this each scrub step reconciled the whole grid for
+ * nothing.
+ */
+const MemoGalleryGrid = memo(GalleryGrid);
 
 interface PhotoGalleryProps {
     items: MediaShellItem[];
@@ -152,6 +160,36 @@ export function PhotoGallery({
         [beginDrag, updateDrag, endDrag, orderedIds, indexById]
     );
 
+    /**
+     * The filmstrip scrubs the same window the grid shows, and pages it in the same
+     * way. Laid out by global index (windowStart + visual position), matching the
+     * grid's leading-space model, so page evictions never shift a thumbnail.
+     */
+    const filmstrip = useMemo(
+        () => ({
+            items: visualItems,
+            windowStart,
+            onSelect: setLightboxId,
+            onLoadMore,
+            hasMore,
+            isLoadingMore,
+            onLoadPrevious,
+            hasPrevious,
+            isLoadingPrevious,
+        }),
+        [visualItems, windowStart, onLoadMore, hasMore, isLoadingMore, onLoadPrevious, hasPrevious, isLoadingPrevious]
+    );
+
+    /**
+     * The grid stops paging while the lightbox is open.
+     *
+     * Its edge lookahead is measured from its own (now hidden) viewport. Once the
+     * filmstrip has scrubbed the window a few pages away, the grid's visible rows are
+     * evicted, it asks for the page above them, that evicts the page the filmstrip is
+     * on, the filmstrip asks for it back — and the two ping-pong forever.
+     */
+    const lightboxOpen = lightboxId !== null;
+
     if (isLoading || items.length === 0) {
         return <EmptyState isLoading={isLoading} message={emptyMessage} />;
     }
@@ -167,6 +205,7 @@ export function PhotoGallery({
             prevMediaId,
             nextMediaId,
             mediaType: currentItem?.type,
+            filmstrip,
         }
         : null;
 
@@ -174,7 +213,7 @@ export function PhotoGallery({
         <>
             {/* No text selection: a drag or long press picked up the date headers. */}
             <div className="flex-1 min-h-0 select-none">
-                <GalleryGrid
+                <MemoGalleryGrid
                     groups={groups}
                     onItemClick={handleItemClick}
                     selectedIds={selection.selectedIds}
@@ -185,10 +224,10 @@ export function PhotoGallery({
                     thumbnailSrcFn={thumbnailSrcFn}
                     timeline={timeline}
                     dragSelect={dragSelect}
-                    onLoadMore={onLoadMore}
+                    onLoadMore={lightboxOpen ? undefined : onLoadMore}
                     hasMore={hasMore}
                     isLoadingMore={isLoadingMore}
-                    onLoadPrevious={onLoadPrevious}
+                    onLoadPrevious={lightboxOpen ? undefined : onLoadPrevious}
                     hasPrevious={hasPrevious}
                     isLoadingPrevious={isLoadingPrevious}
                     windowStart={windowStart}

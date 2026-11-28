@@ -65,7 +65,7 @@ export function VideoPlayer({ src, poster, preload = 'metadata', rotation }: Vid
              * explanation and no route to the file.
              */
             onError={() => setFailed(true)}
-            className="max-w-full max-h-[90dvh] object-contain"
+            className="max-w-full max-h-[var(--lb-max-h,90dvh)] object-contain"
             style={
                 // Only rotate when the container asked for it and the browser has not
                 // already applied it. 0 must not create a transform, which would

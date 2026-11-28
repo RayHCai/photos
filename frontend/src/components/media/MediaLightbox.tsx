@@ -2,10 +2,11 @@
 
 import { useEffect, useCallback, useState, useRef, useLayoutEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { getMediaById, downloadUrl, originalUrl, thumbnailUrl, webUrl } from '@/lib/api/media';
+import { getMediaById, downloadUrl, originalUrl, thumbnailUrl, thumbnailUrlFromKey, webUrl, CDN_CONFIGURED } from '@/lib/api/media';
 import { VideoPlayer } from './VideoPlayer';
 import { MediaDetail } from './MediaDetail';
 import { MediaActions } from './MediaActions';
+import { Filmstrip, FILMSTRIP_HEIGHT, type FilmstripSource } from './Filmstrip';
 import { X, ChevronLeft, ChevronRight, Info, Download, Loader2, Copy, Check, Share2 } from 'lucide-react';
 import { IconButton, getIconButtonStyles } from '@/components/ui/IconButton';
 import { useSwipeNavigation } from '@/lib/hooks/useSwipeNavigation';
@@ -35,6 +36,8 @@ export interface MediaLightboxProps {
     mediaType?: MediaType;
     /** Custom URL functions (e.g. for shared/public links). */
     urlFns?: UrlFns;
+    /** The gallery's items, for the thumbnail scrubber along the bottom. */
+    filmstrip?: FilmstripSource;
 }
 
 const dlStyles = getIconButtonStyles({ size: 'sm', variant: 'overlay' });
@@ -54,6 +57,7 @@ export function MediaLightbox({
     showInfoPanel = true,
     mediaType,
     urlFns,
+    filmstrip,
 }: MediaLightboxProps) {
     const { triggerDownload } = useDownload();
     const [showInfo, setShowInfo] = useState(false);
@@ -67,6 +71,13 @@ export function MediaLightbox({
     const [copied, setCopied] = useState(false);
     /** True while MediaActions has its delete confirmation open. */
     const [modalOpen, setModalOpen] = useState(false);
+    /**
+     * True while the filmstrip is being dragged or is coasting. The current item
+     * then changes every frame, so only the thumbnail layer is shown: requesting
+     * the 2000px web image, the neighbours' preloads and a video element for every
+     * item scrubbed past would flood the connection with loads nobody sees.
+     */
+    const [scrubbing, setScrubbing] = useState(false);
     const loadedWebRef = useRef(new Set<string>());
     const preloadedRef = useRef(new Set<string>());
     const trackRef = useRef<HTMLDivElement>(null);
@@ -74,6 +85,18 @@ export function MediaLightbox({
 
     // Resolve URL helpers — custom or default
     const urls = urlFns ?? { thumbnail: thumbnailUrl, web: webUrl, original: originalUrl, download: downloadUrl };
+
+    /**
+     * Layer 1 straight from the CDN when the gallery gave us the key: it is the URL
+     * the grid already loaded, so it paints from cache instead of a round trip
+     * through the API redirect. That matters most mid-scrub, where it is all that
+     * shows.
+     */
+    const currentThumbnailKey = filmstrip?.items.find((i) => i.id === mediaId)?.thumbnailKey;
+    const thumbFromCdn = !urlFns && CDN_CONFIGURED && !!currentThumbnailKey;
+    const currentThumbSrc = thumbFromCdn
+        ? thumbnailUrlFromKey(currentThumbnailKey ?? null, mediaId)
+        : urls.thumbnail(mediaId);
 
     // Skip the API call when custom urlFns are provided (e.g. shared links).
     // Otherwise defer it: the lightbox render only needs the media type, which
@@ -187,6 +210,7 @@ export function MediaLightbox({
     // Preload adjacent images at low priority so they don't compete with the
     // current slide's web image.
     useEffect(() => {
+        if (scrubbing) return;
         const idsToPreload = [prevMediaId, nextMediaId].filter(
             (id): id is string => !!id && !preloadedRef.current.has(id)
         );
@@ -196,7 +220,7 @@ export function MediaLightbox({
             img.setAttribute('fetchpriority', 'low');
             img.src = urls.web(id);
         }
-    }, [prevMediaId, nextMediaId, urls]);
+    }, [prevMediaId, nextMediaId, urls, scrubbing]);
 
     const handleKeyDown = useCallback(
         (e: KeyboardEvent) => {
@@ -224,10 +248,15 @@ export function MediaLightbox({
             case 'Escape':
                 onClose();
                 break;
+            // preventDefault: the browser otherwise also keyboard-scrolls the last
+            // scroller clicked — the filmstrip — 40px, knocking it off-centre
+            // while it glides to the new item.
             case 'ArrowLeft':
+                e.preventDefault();
                 onPrev?.();
                 break;
             case 'ArrowRight':
+                e.preventDefault();
                 onNext?.();
                 break;
             case 'i':
@@ -252,181 +281,215 @@ export function MediaLightbox({
     }, [handleKeyDown]);
 
     return (
-        <div className="fixed inset-0 z-50 bg-stone-950 flex select-none">
-            {/* Main media area */}
-            <div className="flex-1 relative overflow-hidden">
-                {/* Controls overlay */}
-                <IconButton
-                    icon={X}
-                    size="sm"
-                    variant="overlay"
-                    onClick={onClose}
-                    className="absolute top-3 left-3 z-10"
-                />
-
-                <div className="absolute top-3 right-3 flex items-center gap-1 z-10">
-                    {showDelete ? (
-                        <MediaActions
-                            mediaId={mediaId}
-                            onDelete={onClose}
-                            onConfirmOpenChange={setModalOpen}
-                        />
-                    ) : (
-                        <button
-                            className={dlStyles.button}
-                            title="Download"
-                            onClick={() => triggerDownload([{ id: mediaId, url: urls.download(mediaId) }])}
-                        >
-                            <Download className={dlStyles.icon} />
-                        </button>
-                    )}
+        <div
+            className="fixed inset-0 z-50 bg-stone-950 flex select-none"
+            style={{
+                // The tallest the photo may be: 90% of whatever the filmstrip leaves.
+                '--lb-max-h': filmstrip
+                    ? `calc((100dvh - ${FILMSTRIP_HEIGHT}px - env(safe-area-inset-bottom, 0px)) * 0.9)`
+                    : '90dvh',
+            } as React.CSSProperties}
+        >
+            <div className="flex-1 min-w-0 flex flex-col">
+                {/* Main media area */}
+                <div className="flex-1 min-h-0 relative overflow-hidden">
+                    {/* Controls overlay */}
                     <IconButton
-                        icon={Share2}
+                        icon={X}
                         size="sm"
                         variant="overlay"
-                        onClick={shareFile}
-                        title="Share"
+                        onClick={onClose}
+                        className="absolute top-3 left-3 z-10"
                     />
-                    {resolvedType !== 'VIDEO' && (
+
+                    <div className="absolute top-3 right-3 flex items-center gap-1 z-10">
+                        {showDelete ? (
+                            <MediaActions
+                                mediaId={mediaId}
+                                onDelete={onClose}
+                                onConfirmOpenChange={setModalOpen}
+                            />
+                        ) : (
+                            <button
+                                className={dlStyles.button}
+                                title="Download"
+                                onClick={() => triggerDownload([{ id: mediaId, url: urls.download(mediaId) }])}
+                            >
+                                <Download className={dlStyles.icon} />
+                            </button>
+                        )}
                         <IconButton
-                            icon={copied ? Check : Copy}
+                            icon={Share2}
                             size="sm"
                             variant="overlay"
-                            onClick={copyToClipboard}
-                            title="Copy image to clipboard"
+                            onClick={shareFile}
+                            title="Share"
                         />
-                    )}
-                    {showInfoPanel && (
-                        <IconButton
-                            icon={Info}
-                            size="sm"
-                            variant="overlay"
-                            active={showInfo}
-                            onClick={() => setShowInfo((p) => !p)}
-                        />
-                    )}
-                </div>
-
-                {onPrev && (
-                    <IconButton
-                        icon={ChevronLeft}
-                        size="sm"
-                        variant="overlay"
-                        iconClassName="w-5 h-5"
-                        onClick={onPrev}
-                        className="absolute left-3 top-1/2 -translate-y-1/2 z-10"
-                    />
-                )}
-
-                {onNext && (
-                    <IconButton
-                        icon={ChevronRight}
-                        size="sm"
-                        variant="overlay"
-                        iconClassName="w-5 h-5"
-                        onClick={onNext}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 z-10"
-                    />
-                )}
-
-                {/* 3-slide carousel track */}
-                <div
-                    ref={trackRef}
-                    className="flex h-full will-change-transform"
-                    style={{
-                        width: '300%',
-                        transform: 'translateX(-33.333%)',
-                    }}
-                >
-                    {/* Previous slide */}
-                    <div className="h-full flex items-center justify-center" style={{ width: '33.333%' }}>
-                        {prevMediaId && (
-                            <img
-                                src={urls.web(prevMediaId)}
-                                alt=""
-                                fetchPriority="low"
-                                decoding="async"
-                                className="max-w-[90%] max-h-[90vh] object-contain"
-                                draggable={false}
+                        {resolvedType !== 'VIDEO' && (
+                            <IconButton
+                                icon={copied ? Check : Copy}
+                                size="sm"
+                                variant="overlay"
+                                onClick={copyToClipboard}
+                                title="Copy image to clipboard"
+                            />
+                        )}
+                        {showInfoPanel && (
+                            <IconButton
+                                icon={Info}
+                                size="sm"
+                                variant="overlay"
+                                active={showInfo}
+                                onClick={() => setShowInfo((p) => !p)}
                             />
                         )}
                     </div>
 
-                    {/* Current slide */}
-                    <div className="h-full flex items-center justify-center" style={{ width: '33.333%' }}>
-                        <div
-                            ref={zoomContainerRef}
-                            className="max-w-[90%] max-h-[90vh] relative"
-                            style={resolvedType !== 'VIDEO' ? zoomStyle : undefined}
-                        >
-                            {resolvedType === 'VIDEO' ? (
-                                <VideoPlayer src={urls.original(mediaId)} poster={urls.thumbnail(mediaId)} />
-                            ) : (
-                                <>
-                                    {/* Layer 1 — thumbnail placeholder, shown instantly */}
+                    {onPrev && (
+                        <IconButton
+                            icon={ChevronLeft}
+                            size="sm"
+                            variant="overlay"
+                            iconClassName="w-5 h-5"
+                            onClick={onPrev}
+                            className="absolute left-3 top-1/2 -translate-y-1/2 z-10"
+                        />
+                    )}
+
+                    {onNext && (
+                        <IconButton
+                            icon={ChevronRight}
+                            size="sm"
+                            variant="overlay"
+                            iconClassName="w-5 h-5"
+                            onClick={onNext}
+                            className="absolute right-3 top-1/2 -translate-y-1/2 z-10"
+                        />
+                    )}
+
+                    {/* 3-slide carousel track */}
+                    <div
+                        ref={trackRef}
+                        className="flex h-full will-change-transform"
+                        style={{
+                            width: '300%',
+                            transform: 'translateX(-33.333%)',
+                        }}
+                    >
+                        {/* Previous slide */}
+                        <div className="h-full flex items-center justify-center" style={{ width: '33.333%' }}>
+                            {prevMediaId && !scrubbing && (
+                                <img
+                                    src={urls.web(prevMediaId)}
+                                    alt=""
+                                    fetchPriority="low"
+                                    decoding="async"
+                                    className="max-w-[90%] max-h-[var(--lb-max-h)] object-contain"
+                                    draggable={false}
+                                />
+                            )}
+                        </div>
+
+                        {/* Current slide */}
+                        <div className="h-full flex items-center justify-center" style={{ width: '33.333%' }}>
+                            <div
+                                ref={zoomContainerRef}
+                                className="max-w-[90%] max-h-[var(--lb-max-h)] relative"
+                                style={resolvedType !== 'VIDEO' ? zoomStyle : undefined}
+                            >
+                                {resolvedType === 'VIDEO' && scrubbing ? (
+                                // The poster alone: mounting a <video> per item scrubbed
+                                // past would start a metadata fetch for each.
                                     <img
-                                        src={urls.thumbnail(mediaId)}
+                                        src={currentThumbSrc}
+                                        crossOrigin={thumbFromCdn ? 'anonymous' : undefined}
                                         alt=""
                                         decoding="async"
-                                        className={`max-w-full max-h-[90vh] object-contain transition-opacity duration-200 ${
-                                            webLoaded || originalVisible ? 'opacity-0 absolute inset-0' : 'opacity-100'
-                                        }`}
+                                        className="max-w-full max-h-[var(--lb-max-h)] object-contain"
                                         draggable={false}
                                     />
-                                    {/* Layer 2 — web-optimized image, first sharp paint */}
-                                    <img
-                                        src={urls.web(mediaId)}
-                                        alt={item?.fileName ?? 'Photo'}
-                                        fetchPriority="high"
-                                        decoding="async"
-                                        className={`max-w-full max-h-[90vh] object-contain transition-opacity duration-200 ${
-                                            webLoaded && !originalVisible ? 'opacity-100' : 'opacity-0 absolute inset-0'
-                                        }`}
-                                        draggable={false}
-                                        onLoad={() => {
-                                            loadedWebRef.current.add(mediaId);
-                                            setWebLoaded(true);
-                                        }}
-                                    />
-                                    {/* Layer 3 — full-resolution original, loaded lazily on zoom */}
-                                    {showOriginal && (
+                                ) : resolvedType === 'VIDEO' ? (
+                                    <VideoPlayer src={urls.original(mediaId)} poster={urls.thumbnail(mediaId)} />
+                                ) : (
+                                    <>
+                                        {/* Layer 1 — thumbnail placeholder, shown instantly */}
                                         <img
-                                            src={urls.original(mediaId)}
+                                            src={currentThumbSrc}
+                                            crossOrigin={thumbFromCdn ? 'anonymous' : undefined}
                                             alt=""
-                                            fetchPriority="high"
                                             decoding="async"
-                                            className={`max-w-full max-h-[90vh] object-contain transition-opacity duration-200 ${
-                                                fullResLoaded ? 'opacity-100' : 'opacity-0 absolute inset-0'
+                                            className={`max-w-full max-h-[var(--lb-max-h)] object-contain transition-opacity duration-200 ${
+                                                webLoaded || originalVisible ? 'opacity-0 absolute inset-0' : 'opacity-100'
                                             }`}
                                             draggable={false}
-                                            onLoad={() => setFullResLoaded(true)}
                                         />
-                                    )}
-                                    {/* Loading spinner until the first sharp paint */}
-                                    {!webLoaded && (
-                                        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                                            <Loader2 className="w-8 h-8 text-white/50 animate-spin" />
-                                        </div>
-                                    )}
-                                </>
+                                        {/* Layer 2 — web-optimized image, first sharp paint. Held
+                                        back mid-scrub unless already loaded once. */}
+                                        {(!scrubbing || webLoaded) && (
+                                            <img
+                                                src={urls.web(mediaId)}
+                                                alt={item?.fileName ?? 'Photo'}
+                                                fetchPriority="high"
+                                                decoding="async"
+                                                className={`max-w-full max-h-[var(--lb-max-h)] object-contain transition-opacity duration-200 ${
+                                                    webLoaded && !originalVisible ? 'opacity-100' : 'opacity-0 absolute inset-0'
+                                                }`}
+                                                draggable={false}
+                                                onLoad={() => {
+                                                    loadedWebRef.current.add(mediaId);
+                                                    setWebLoaded(true);
+                                                }}
+                                            />
+                                        )}
+                                        {/* Layer 3 — full-resolution original, loaded lazily on zoom */}
+                                        {showOriginal && (
+                                            <img
+                                                src={urls.original(mediaId)}
+                                                alt=""
+                                                fetchPriority="high"
+                                                decoding="async"
+                                                className={`max-w-full max-h-[var(--lb-max-h)] object-contain transition-opacity duration-200 ${
+                                                    fullResLoaded ? 'opacity-100' : 'opacity-0 absolute inset-0'
+                                                }`}
+                                                draggable={false}
+                                                onLoad={() => setFullResLoaded(true)}
+                                            />
+                                        )}
+                                        {/* Loading spinner until the first sharp paint */}
+                                        {!webLoaded && !scrubbing && (
+                                            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                                                <Loader2 className="w-8 h-8 text-white/50 animate-spin" />
+                                            </div>
+                                        )}
+                                    </>
+                                )}
+                            </div>
+                        </div>
+
+                        {/* Next slide */}
+                        <div className="h-full flex items-center justify-center" style={{ width: '33.333%' }}>
+                            {nextMediaId && !scrubbing && (
+                                <img
+                                    src={urls.web(nextMediaId)}
+                                    alt=""
+                                    fetchPriority="low"
+                                    decoding="async"
+                                    className="max-w-[90%] max-h-[var(--lb-max-h)] object-contain"
+                                    draggable={false}
+                                />
                             )}
                         </div>
                     </div>
-
-                    {/* Next slide */}
-                    <div className="h-full flex items-center justify-center" style={{ width: '33.333%' }}>
-                        {nextMediaId && (
-                            <img
-                                src={urls.web(nextMediaId)}
-                                alt=""
-                                fetchPriority="low"
-                                decoding="async"
-                                className="max-w-[90%] max-h-[90vh] object-contain"
-                                draggable={false}
-                            />
-                        )}
-                    </div>
                 </div>
+
+                {filmstrip && (
+                    <Filmstrip
+                        {...filmstrip}
+                        currentId={mediaId}
+                        thumbnailSrc={urlFns?.thumbnail}
+                        onScrubbingChange={setScrubbing}
+                    />
+                )}
             </div>
 
             {showInfoPanel && showInfo && (
