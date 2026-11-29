@@ -124,6 +124,11 @@ export function Filmstrip({
     const dragRef = useRef<{ pointerId: number; startX: number; startScroll: number; moved: boolean } | null>(null);
     /** Set when a mouse drag ends, so the click that follows does not select. */
     const suppressClickRef = useRef(false);
+    /**
+     * The strip has been placed on the current item once. Until then scrollLeft is 0,
+     * which is nowhere the strip is ever really shown, so nothing is rendered or paged
+     * from it (see updateRange).
+     */
     const hasCenteredRef = useRef(false);
     /** The cell under the centre line as of the last scroll frame, for the detent tick. */
     const tickIndexRef = useRef(-1);
@@ -168,7 +173,14 @@ export function Filmstrip({
 
     const updateRange = useCallback(() => {
         const el = scrollerRef.current;
-        if (!el) return;
+        // Not before the strip is placed. A range taken at the mount-time scrollLeft of
+        // 0 was committed for one render, and that was enough: its first cell sits
+        // within LOAD_AHEAD of the window's start, so every lightbox opened below the
+        // first window asked for the previous page. That page evicted the window's last
+        // one, which is where the photo just tapped usually is; the strip, now longer
+        // than its content, was clamped back to the new end, and that clamp was taken
+        // for a scrub and replaced the photo with the window's last item, every time.
+        if (!el || !hasCenteredRef.current) return;
         const { total } = latest.current;
         const sideNow = Math.max(0, el.clientWidth / 2 - CELL / 2);
         const first = Math.max(0, Math.floor((el.scrollLeft - sideNow) / CELL) - OVERSCAN);
@@ -184,6 +196,15 @@ export function Filmstrip({
         if (scrollerRef.current) scrollerRef.current.style.scrollSnapType = '';
     }, []);
 
+    /** The scrolls that follow are the strip's own, until they go quiet. */
+    const beginProgrammatic = useCallback(() => {
+        programmaticRef.current = true;
+        // Backstop in case no scroll event ever arrives; each one that does
+        // pushes this out, so it clears once the scroll goes quiet.
+        window.clearTimeout(programmaticTimerRef.current);
+        programmaticTimerRef.current = window.setTimeout(endProgrammatic, SETTLE_MS * 2);
+    }, [endProgrammatic]);
+
     /** Scroll that the strip's own scroll handler will not mistake for the user. */
     const scrollToIndex = useCallback(
         (index: number, behavior: ScrollBehavior) => {
@@ -191,20 +212,16 @@ export function Filmstrip({
             if (!el) return;
             const target = index * CELL;
             if (Math.abs(el.scrollLeft - target) < 0.5) return;
-            programmaticRef.current = true;
+            beginProgrammatic();
             // Mandatory snapping applies to scrollTo as well, and only the cells
             // around the old position are in the DOM yet. A jump further than that
             // got snapped to the last rendered thumbnail, so opening a photo deep in
             // the library showed one ~17 cells in instead. Snapping is off until
             // this scroll ends.
             el.style.scrollSnapType = 'none';
-            // Backstop in case no scroll event ever arrives; each one that does
-            // pushes this out, so it clears once the scroll goes quiet.
-            window.clearTimeout(programmaticTimerRef.current);
-            programmaticTimerRef.current = window.setTimeout(endProgrammatic, SETTLE_MS * 2);
             el.scrollTo({ left: target, behavior });
         },
-        [endProgrammatic]
+        [beginProgrammatic]
     );
 
     /** The strip has stopped: commit the centred item and square it up on a cell. */
@@ -266,7 +283,21 @@ export function Filmstrip({
     }, [updateRange]);
 
     // The window grew or slid: the rendered range may need cells it did not have.
-    useLayoutEffect(updateRange, [total, viewportWidth, updateRange]);
+    const prevTotalRef = useRef(total);
+    useLayoutEffect(() => {
+        const shrank = total < prevTotalRef.current;
+        prevTotalRef.current = total;
+        // The window dropped its far end out from under the strip. The browser clamps
+        // scrollLeft to the new end and fires a scroll event nobody made; taken for a
+        // scrub, it would swap the open photo for the window's last item. Ignore it,
+        // and re-arm the follow effect so the strip re-centres if the item comes back.
+        const at = Math.max(tickIndexRef.current, reportedIndexRef.current);
+        if (shrank && at > total - 1) {
+            beginProgrammatic();
+            reportedIdRef.current = null;
+        }
+        updateRange();
+    }, [total, viewportWidth, updateRange, beginProgrammatic]);
 
     // Native listeners: touchstart and wheel must be non-React to be passive/active
     // as needed, and the scroll handler runs once per frame.
